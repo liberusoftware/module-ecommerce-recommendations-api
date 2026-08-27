@@ -1,0 +1,30 @@
+{
+    "name": "ecommerce-recommendations-api",
+    "version": "0.1.0",
+    "description": "HTTP adapter over the recommendations domain: signals in, generation runs, scored affinities per strategy, and a served placement that carries its refusal, its exclusions and its explanation as data.",
+    "category": "adapter",
+    "provider": "Liberu\\Ecommerce\\Recommendations\\Api\\RecommendationsApiServiceProvider",
+    "requires": {
+        "packages": {
+            "liberusoftware/ecommerce-recommendations": "^0.1"
+        }
+    },
+    "features": [
+        "An empty placement is never an empty array and a 200: it names the precondition that failed, so silence and absence are different answers on the wire",
+        "A refusal is an error status when nothing was written and a field on a 200 body when something was, which is the one rule that decides every status on this surface",
+        "A placement is persisted before it is transmitted, so the identifier in the response addresses the same row an operator later audits",
+        "Every placement carries its explanation as data: candidates examined, entries by strategy, every exclusion counted by reason, and whether the catalogue and the cart were consulted at all",
+        "An excluded candidate is published by name with the reason it was removed, so asking for ten and being given four always has an answer in the payload",
+        "An unbound seam is reported as a fact rather than as an empty result: catalogue_checked and cart_checked say which exclusions were never evaluated",
+        "The refusal table is a match over the domain's enum, so a reason added to the domain fails static analysis here rather than arriving as a 500",
+        "A custody refusal is collapsed into the shared not-found body, because an error code naming it would publish that the row exists",
+        "The merchant is derived from the credential and is never accepted in a path, a query string or a body",
+        "A shopper reads only their own placement, under an ability that cannot name a subject at all, enforced in the base controller rather than by review",
+        "A placement belonging to another merchant, one belonging to another shopper and one nobody ever served are the same 404 with the same body",
+        "No session is invented and none is read: a signal carries whatever subject reference the caller supplies, and one with no subject is a legitimate popularity input",
+        "No idempotency key: a signal's natural key is its occurrence reference and a repeat answers already_recorded, while a placement and a run are records of attempts that a retry is meant to repeat",
+        "Retention pruning and person-wide export and erasure are gated on recommendations:platform-privacy, because the domain scopes none of the three to a merchant",
+        "There is no affinity listing and no withdrawal, because the domain publishes both only in terms of its Eloquent models, and both are recorded as gaps rather than improvised here",
+        "OpenAPI 3.1 kept in parity with the router in both directions, including the ability each operation enforces"
+    ]
+}

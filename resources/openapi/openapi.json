@@ -1,0 +1,1326 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ecommerce Recommendations API",
+    "version": "0.1.0",
+    "summary": "The claim that one product is worth showing next to another, and the evidence behind it.",
+    "description": "The HTTP surface over `liberusoftware/ecommerce-recommendations`.\n\n**An empty placement is never an empty array and a 200.** A recommender's failure mode is silence, and silence is indistinguishable from an empty result unless somebody makes it distinguishable. Every empty placement names the precondition that failed — no signal source is bound, nothing has ever been recorded, the generator has never run, no claim names this anchor, or every candidate was excluded — and carries the exclusion counts that say what was removed and by what. `catalogue_checked` and `cart_checked` say which exclusions were never evaluated at all, because an unbound seam removes exactly the claim it controls rather than quietly shortening a list.\n\n**A placement is persisted before it is transmitted.** The `id` on the answer addresses the same row an operator later reads back, so the explanation a shopper sees and the explanation an operator audits cannot disagree.\n\n**A refusal is an error status when nothing was written, and a field on a 200 when something was.** That one rule decides every status on this surface. Serving a placement and running a generation always write a row, so both answer 200 and carry their refusal as data; ingesting, pruning and every direct write refuse with a status and write nothing.\n\n**No session is invented and none is read.** A signal carries whatever `subject_ref` the caller supplies, and one with no subject is a legitimate popularity input rather than an error. `occurred_at` is required for the same reason: a module that stamps \"now\" on a signal it was told about later has mistimed every window that reads it.\n\n**There is no idempotency key.** A signal's natural key is `(merchant, subject, source_ref)` and a repeat answers `already_recorded`; a placement and a generation run are records of attempts, which a retry is meant to repeat rather than suppress.\n\n**The merchant is never accepted.** It is derived from the credential and appears in no path, no query string and no body. The shopper does arrive in a body, because the cause of a signal is outside this module — so the split is by route, and `recommendations:read` cannot name a subject at all.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/recommendations",
+      "description": "The default mount. A host may change the prefix in `config/recommendations-api.php`."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Signals",
+      "description": "Interactions in, one at a time or pulled from the bound source."
+    },
+    {
+      "name": "Affinities",
+      "description": "What the module claims, curated by hand and computed by a run."
+    },
+    {
+      "name": "Placements",
+      "description": "A slot filled, and everything about why it was filled that way."
+    },
+    {
+      "name": "My placements",
+      "description": "A shopper reading why they were shown what they were shown."
+    },
+    {
+      "name": "Privacy",
+      "description": "Export, erasure and retention. All three reach past the merchant."
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/signals": {
+      "post": {
+        "operationId": "recordSignal",
+        "summary": "Record one interaction",
+        "description": "The natural key is `(merchant, subject_ref, source_ref)`, arbitrated by a unique index, so a repeat answers `already_recorded` with the id already written and there is no idempotency key here.\n\n`subject_ref` may be omitted. A signal with no subject is a legitimate popularity input, and this module never asks a session who the shopper was. `group_ref` is the occurrence two products were bought under — an order reference — and co-occurrence is counted by distinct group, so one order carrying a product twice is one piece of evidence.",
+        "tags": [
+          "Signals"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Outcome"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already recorded; the id is the one already written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Outcome"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ingestions": {
+      "post": {
+        "operationId": "ingestSignals",
+        "summary": "Pull a window of interactions from the bound source",
+        "description": "With no `SignalSource` bound this answers 503 `no_signal_source_bound` and writes nothing. That is the one refusal on this surface that also appears as a field on a successful placement, and the difference is whether a row was written.\n\nThe window is required at both ends. There is no default window, because a default would silently decide how much history a merchant's recommendations are built from.",
+        "tags": [
+          "Signals"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the source offered and what was taken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/IngestReport"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "503": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/affinities": {
+      "post": {
+        "operationId": "recordManualAffinity",
+        "summary": "Curate one claim by hand",
+        "description": "A manual claim outranks a computed one of any score, and the placement names which produced each entry. Both references must be named: the domain refuses an anchorless manual claim, which is recorded as a gap in `docs/adoption.md`.\n\n`score` is validated as a number and nothing more. That it must be a ratio in [0, 1] is the domain's rule and reaches a caller as `score_out_of_range`, under the domain's own name.",
+        "tags": [
+          "Affinities"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Outcome"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already claimed; the score and the assertion time are refreshed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Outcome"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffinityRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/generation-runs": {
+      "post": {
+        "operationId": "runGeneration",
+        "summary": "Run one strategy over one window",
+        "description": "**200 whatever the outcome, because the run row is written either way.** A failed run has an id an operator can audit, and a 4xx would discard it. The failure is a field.\n\n`withheld_below_floor` is on every answer. A derived claim about people is withheld unless `k_anonymity_floor` distinct subjects stand behind it, and an operator who cannot see the count has to infer the floor from an empty table.\n\nRetraction is this call's job: a claim the newest successful run for its strategy did not reassert is superseded, with an audit row. `manual` is curated rather than computed and fails by name.",
+        "tags": [
+          "Affinities"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the run did, succeeded or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RunReport"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRunRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/placements": {
+      "post": {
+        "operationId": "servePlacement",
+        "summary": "Serve a slot",
+        "description": "A POST because it writes: the placement is recorded before it is returned, so the `id` here addresses the same row `GET /placements/{placement}` reads back.\n\n**An empty `entries` always carries a `refusal`.** There is no fallback from an anchored slot to popularity, because a fallback is what made an empty answer unfalsifiable in the application this module replaces. Ask for popularity by omitting `anchor_ref`.\n\n`limit` above 100 is refused rather than clamped: a surface that asked for a thousand and silently got a hundred cannot tell that from a catalogue with a hundred candidates in it. `seed` is the only source of variety and is stored on the placement, so the same request answers the same way twice.",
+        "tags": [
+          "Placements"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The placement, and why it is what it is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Placement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlacementRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/placements/{placement}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/placement"
+        }
+      ],
+      "get": {
+        "operationId": "explainPlacement",
+        "summary": "Read back what this merchant was served",
+        "description": "Replayed from the stored row rather than recomputed, so it says what the shopper was actually shown even after the claims behind it have been superseded.\n\nA placement belonging to another merchant and one nobody ever served are the same 404 with the same body.",
+        "tags": [
+          "Placements"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:operate"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The placement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Placement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/my-placements/{placement}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/placement"
+        }
+      ],
+      "get": {
+        "operationId": "explainMyPlacement",
+        "summary": "Read back what this shopper was served",
+        "description": "The subject is the credential holder's and cannot be named: `recommendations:read` acts for the holder, and the base controller refuses a caller-supplied subject under it.\n\nA placement belonging to another merchant, one belonging to another shopper, one served to nobody at all, and an id nobody ever served are one answer: 404. Anything else publishes which of them it was.",
+        "tags": [
+          "My placements"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The placement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Placement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/subject-records": {
+      "post": {
+        "operationId": "exportSubjectRecord",
+        "summary": "Export one person's record, across every merchant",
+        "description": "Person-wide by the domain's design: a subject-access request is about a person and not about a merchant, so the tenant on the credential is not consulted and every row carries its own.\n\nA POST rather than a GET, because a subject reference in a query string is a subject reference in the access log, the referrer and the proxy cache. Somebody with nothing here gets empty lists rather than a 404.",
+        "tags": [
+          "Privacy"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:platform-privacy"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every signal and every placement held for that person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SubjectRecord"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectRecordRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/erasures": {
+      "post": {
+        "operationId": "eraseSubject",
+        "summary": "Erase one person, across every merchant",
+        "description": "The person's signals and placements go. The aggregate claims their behaviour contributed to stay, because an affinity is a statement about a pair of products rather than about a person — held anonymous by the generation floor, which is what makes the asymmetry defensible. `affinities_retained` is on the face of the answer rather than left to be discovered.\n\nErasure and export walk the same set by construction.",
+        "tags": [
+          "Privacy"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:platform-privacy"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was removed and what was kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ForgetReport"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Refused"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErasureRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/signal-prunings": {
+      "post": {
+        "operationId": "pruneExpiredSignals",
+        "summary": "Delete every signal whose retention window has closed",
+        "description": "Deployment-wide: the domain's prune takes no tenant, which is why this is a platform ability and not a merchant's.\n\nWith no window configured this answers 503 `retention_window_unknown` and deletes nothing — unknown is not zero. `unbounded` counts subject-keyed signals written before a window existed; they carry no expiry and pruning will never reach them.",
+        "tags": [
+          "Privacy"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "recommendations:platform-privacy"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What retention deleted, and what it cannot reach.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PruneReport"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A token carrying one of `recommendations:read`, `recommendations:operate` or `recommendations:platform-privacy`. `operate` is not a superset of `read`: the read ability acts for the credential holder as a shopper, which a storefront service account is not. `platform-privacy` reaches past the merchant entirely and does not belong on a storefront credential."
+      }
+    },
+    "parameters": {
+      "placement": {
+        "name": "placement",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "A placement id. The domain mints no opaque reference for one."
+      }
+    },
+    "responses": {
+      "Unauthenticated": {
+        "description": "No authenticated actor.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The credential does not carry the ability, is attached to no merchant, or resolves to no person. Never a statement that some record exists.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such record for this credential. A placement belonging to another merchant, one belonging to another shopper, and one nobody ever served answer this byte for byte.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Refused": {
+        "description": "The domain refused and said why, having written nothing. The error code is the domain's own reason.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Strategy": {
+        "type": "string",
+        "enum": [
+          "collaborative",
+          "content_similarity",
+          "popularity",
+          "manual"
+        ],
+        "description": "A closed set. Adding one is a code change with a test, never a row."
+      },
+      "SignalKind": {
+        "type": "string",
+        "enum": [
+          "view",
+          "add_to_cart",
+          "purchase",
+          "wishlist",
+          "rate"
+        ]
+      },
+      "ExclusionReason": {
+        "type": "string",
+        "enum": [
+          "is_anchor",
+          "already_purchased",
+          "already_in_cart",
+          "out_of_stock",
+          "suppressed",
+          "unresolvable_ref"
+        ],
+        "description": "One list, evaluated once, every removal counted. An unresolvable reference is reported rather than dropped."
+      },
+      "RunState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "Recording": {
+        "type": "string",
+        "enum": [
+          "recorded",
+          "already_recorded",
+          "refused"
+        ]
+      },
+      "PlacementRefusal": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          null,
+          "no_signal_source_bound",
+          "no_signals_recorded",
+          "no_generation_run",
+          "no_affinities_for_anchor",
+          "all_candidates_excluded"
+        ],
+        "description": "Why the placement is empty. Null when it is not. These are five different operational states and the application this module replaces published all five as the same empty list."
+      },
+      "RunFailure": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          null,
+          "no_catalogue_reader_bound",
+          "manual_is_not_generated"
+        ],
+        "description": "Why the run reached no claims. Null when it succeeded."
+      },
+      "Candidate": {
+        "type": "object",
+        "required": [
+          "product_ref",
+          "strategy",
+          "raw_score",
+          "normalised_score",
+          "evidence_count"
+        ],
+        "properties": {
+          "product_ref": {
+            "type": "string",
+            "description": "An opaque catalogue reference. This module never joins anybody's product table."
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "raw_score": {
+            "type": "number",
+            "description": "A ratio in [0, 1] the strategy can defend, never a count divided by an assumed maximum."
+          },
+          "normalised_score": {
+            "type": "number",
+            "description": "The raw score against the peak of its own strategy in the set actually read, computed at serve time so a popularity score and a co-purchase confidence can rank against each other."
+          },
+          "evidence_count": {
+            "type": "integer",
+            "description": "How much stood behind the claim. A score without it is unfalsifiable."
+          }
+        }
+      },
+      "PlacementEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Candidate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "position"
+            ],
+            "properties": {
+              "position": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based. A manual claim outranks a computed one of any score."
+              }
+            }
+          }
+        ]
+      },
+      "ExcludedCandidate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Candidate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "excluded_for"
+            ],
+            "properties": {
+              "excluded_for": {
+                "$ref": "#/components/schemas/ExclusionReason"
+              }
+            }
+          }
+        ]
+      },
+      "Explanation": {
+        "type": "object",
+        "required": [
+          "candidates_examined",
+          "catalogue_checked",
+          "cart_checked",
+          "by_strategy",
+          "exclusions"
+        ],
+        "properties": {
+          "candidates_examined": {
+            "type": "integer",
+            "description": "How many claims were read before exclusions."
+          },
+          "catalogue_checked": {
+            "type": "boolean",
+            "description": "False when no catalogue reader is bound, in which case out-of-stock, suppressed and unresolvable were **not** evaluated. An unbound seam removes exactly the claim it controls and says so; it does not silently shorten the list."
+          },
+          "cart_checked": {
+            "type": "boolean",
+            "description": "False when no shopper context is bound or no subject was named, in which case already-in-cart was not evaluated."
+          },
+          "by_strategy": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many of the shown entries each strategy contributed."
+          },
+          "exclusions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Every removal, counted by reason. This is what answers \"I asked for ten and got four\"."
+          }
+        }
+      },
+      "Placement": {
+        "type": "object",
+        "required": [
+          "id",
+          "slot",
+          "anchor_ref",
+          "subject_ref",
+          "requested",
+          "returned",
+          "seed",
+          "refusal",
+          "entries",
+          "excluded",
+          "explanation"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The stored row. The placement is written before it is returned, so this is readable back."
+          },
+          "slot": {
+            "type": "string"
+          },
+          "anchor_ref": {
+            "type": "string",
+            "description": "Empty for an unanchored slot, which is what popularity fills."
+          },
+          "subject_ref": {
+            "type": "string",
+            "description": "Empty when no shopper was named, which is legitimate."
+          },
+          "requested": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Stored, so variety is reproducible. Null means strictly deterministic ordering."
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/PlacementRefusal"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacementEntry"
+            }
+          },
+          "excluded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExcludedCandidate"
+            },
+            "description": "Named, not counted away. A reference that no longer resolves appears here rather than vanishing."
+          },
+          "explanation": {
+            "$ref": "#/components/schemas/Explanation"
+          }
+        }
+      },
+      "RunReport": {
+        "type": "object",
+        "required": [
+          "id",
+          "strategy",
+          "state",
+          "window_days",
+          "candidates_in",
+          "asserted",
+          "superseded",
+          "withheld_below_floor",
+          "k_anonymity_floor",
+          "failure"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "window_days": {
+            "type": "integer"
+          },
+          "candidates_in": {
+            "type": "integer"
+          },
+          "asserted": {
+            "type": "integer"
+          },
+          "superseded": {
+            "type": "integer",
+            "description": "Claims the newest successful run did not reassert. Retraction is the run's job."
+          },
+          "withheld_below_floor": {
+            "type": "integer",
+            "description": "Claims about people that fewer than the floor of them stood behind. The floor working, visible."
+          },
+          "k_anonymity_floor": {
+            "type": "integer"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/RunFailure"
+          }
+        }
+      },
+      "IngestReport": {
+        "type": "object",
+        "required": [
+          "offered",
+          "recorded",
+          "already_recorded",
+          "refused_refs"
+        ],
+        "properties": {
+          "offered": {
+            "type": "integer"
+          },
+          "recorded": {
+            "type": "integer"
+          },
+          "already_recorded": {
+            "type": "integer"
+          },
+          "refused_refs": {
+            "type": "integer",
+            "description": "Interactions the source offered with no product or no occurrence reference."
+          }
+        }
+      },
+      "PruneReport": {
+        "type": "object",
+        "required": [
+          "deleted",
+          "unbounded"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "integer"
+          },
+          "unbounded": {
+            "type": "integer",
+            "description": "Subject-keyed signals carrying no expiry, written before a window was configured. Pruning will never reach them."
+          }
+        }
+      },
+      "Outcome": {
+        "type": "object",
+        "required": [
+          "recording",
+          "id"
+        ],
+        "properties": {
+          "recording": {
+            "$ref": "#/components/schemas/Recording"
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The stored row. The domain mints no opaque reference, so this is its primary key."
+          }
+        }
+      },
+      "SubjectRecord": {
+        "type": "object",
+        "required": [
+          "subject_ref",
+          "signals",
+          "placements"
+        ],
+        "properties": {
+          "subject_ref": {
+            "type": "string"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "tenant_id"
+              ],
+              "properties": {
+                "tenant_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            },
+            "description": "Across every merchant, each row carrying its own."
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "tenant_id"
+              ],
+              "properties": {
+                "tenant_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "ForgetReport": {
+        "type": "object",
+        "required": [
+          "subject_ref",
+          "signals_deleted",
+          "placements_deleted",
+          "affinities_retained"
+        ],
+        "properties": {
+          "subject_ref": {
+            "type": "string"
+          },
+          "signals_deleted": {
+            "type": "integer"
+          },
+          "placements_deleted": {
+            "type": "integer"
+          },
+          "affinities_retained": {
+            "type": "integer",
+            "description": "Aggregate claims kept, deliberately. An affinity is a statement about a pair of products, held anonymous by the generation floor."
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "resubmittable"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "actor_has_no_subject",
+                  "actor_has_no_tenant",
+                  "affinity_history_is_append_only",
+                  "all_candidates_excluded",
+                  "anchor_recommends_itself",
+                  "anchor_required",
+                  "insufficient_scope",
+                  "manual_is_not_generated",
+                  "no_affinities_for_anchor",
+                  "no_catalogue_reader_bound",
+                  "no_generation_run",
+                  "no_signal_source_bound",
+                  "no_signals_recorded",
+                  "not_found",
+                  "product_reference_required",
+                  "retention_window_unknown",
+                  "run_already_finished",
+                  "score_out_of_range",
+                  "subject_reference_required",
+                  "unauthenticated",
+                  "validation_failed"
+                ],
+                "description": "A domain refusal reaches a caller under the domain's own name. Branch on this and never on the prose. A custody refusal is the one exception: it arrives as `not_found`, because naming it would say the row exists."
+              },
+              "message": {
+                "type": "string"
+              },
+              "resubmittable": {
+                "type": "boolean",
+                "description": "True when the identical request could succeed later — a correctable input, or a seam this deployment has not bound. False when the request reached a decision that will not change."
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "Present on `validation_failed` only."
+              }
+            }
+          }
+        }
+      },
+      "SignalRequest": {
+        "type": "object",
+        "required": [
+          "product_ref",
+          "kind",
+          "source_ref",
+          "occurred_at"
+        ],
+        "properties": {
+          "product_ref": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SignalKind"
+          },
+          "source_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The occurrence this signal came from. Half the natural key."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Required. This module stamps nothing with \"now\" on a caller's behalf."
+          },
+          "subject_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The shopper, if the caller knows one. Omitting it is legitimate: the signal becomes a popularity input."
+          },
+          "group_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The occurrence two products shared — an order reference. Co-occurrence is counted by distinct group."
+          }
+        },
+        "description": "An empty `product_ref` or `source_ref` is refused by the domain under its own name rather than as a validation failure."
+      },
+      "IngestionRequest": {
+        "type": "object",
+        "required": [
+          "since",
+          "until"
+        ],
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AffinityRequest": {
+        "type": "object",
+        "required": [
+          "from_ref",
+          "to_ref"
+        ],
+        "properties": {
+          "from_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The product the claim is made from. The domain refuses an anchorless manual claim, so this cannot be empty even though an anchorless *derived* claim is what an unanchored slot draws on."
+          },
+          "to_ref": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "score": {
+            "type": "number",
+            "description": "Defaults to 1. The [0, 1] range is the domain's rule, not this surface's."
+          }
+        }
+      },
+      "GenerationRunRequest": {
+        "type": "object",
+        "required": [
+          "strategy"
+        ],
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "window_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Defaults to 30."
+          }
+        }
+      },
+      "PlacementRequest": {
+        "type": "object",
+        "required": [
+          "slot"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "anchor_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Omit for an unanchored slot. There is no fallback from an anchored one to popularity."
+          },
+          "subject_ref": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Defaults to 10. Refused above 100 rather than clamped."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Stored on the placement, so variety is reproducible."
+          }
+        }
+      },
+      "SubjectRecordRequest": {
+        "type": "object",
+        "required": [
+          "subject_ref"
+        ],
+        "properties": {
+          "subject_ref": {
+            "type": "string",
+            "maxLength": 255
+          }
+        }
+      },
+      "ErasureRequest": {
+        "type": "object",
+        "required": [
+          "subject_ref"
+        ],
+        "properties": {
+          "subject_ref": {
+            "type": "string",
+            "maxLength": 255
+          }
+        }
+      }
+    }
+  }
+}
